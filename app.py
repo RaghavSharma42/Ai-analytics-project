@@ -1,6 +1,7 @@
 import streamlit as st
 import pandas as pd
 import plotly.express as px
+from datetime import datetime
 
 st.title("AI-Powered Tally Analytics Platform")
 st.caption(
@@ -287,26 +288,64 @@ if uploaded_file is not None:
             f"(₹{top_category['Revenue']:,.0f})"
         )
 
-        st.warning(
-            f"{top_category['Category']} contributes "
-            f"{category_share:.1f}% of total revenue."
-        )
+        if category_share > 40:
+
+            st.warning(
+                f"{top_category['Category']} dominates revenue with "
+                f"{category_share:.1f}% contribution. "
+                f"Consider increasing inventory and marketing focus."
+            )
+
+        elif category_share > 25:
+
+            st.info(
+                f"{top_category['Category']} is a strong performing category, "
+                f"contributing {category_share:.1f}% of total revenue. "
+                f"Consider prioritizing it in future sales strategies."
+            )
+
+        else:
+
+            st.success(
+                f"Revenue is well distributed across categories. "
+                f"Top category contributes {category_share:.1f}%."
+            )
 
         city_revenue = df.groupby("City")["Revenue"].sum().reset_index()
 
         top_city = city_revenue.sort_values("Revenue", ascending=False).iloc[0]
-
+        top_city_name = top_city["City"]
         st.info(
             f"Top revenue city is {top_city['City']} " f"(₹{top_city['Revenue']:,.0f})"
         )
 
-        st.subheader("Business Summary")
+        generated_time = datetime.now().strftime(
+        "%d-%m-%Y %H:%M:%S"
+        )
+        report = f"""
+        AI-Powered Tally Analytics Report
 
-        st.write(f"""
-            {top_category['Category']} is the highest revenue category,
-            contributing {category_share:.1f}% of total revenue.
+        Generated on: {generated_time}
 
-            {top_city['City']} generates the highest revenue among all cities.
+        Total Revenue: ₹{total_revenue:,.0f}
+        Total Orders: {total_orders}
+        Average Revenue per Order: ₹{average_revenue_per_order:,.0f}
 
-            {top_product} is currently the best-selling product.
-            """)
+        Top Product: {top_product}
+        Top Category: {top_category['Category']}
+
+        Business Insights:
+        • {top_category['Category']} is the highest revenue category, contributing {category_share:.1f}% of total revenue.
+        • {top_city_name} generates the highest revenue among all cities.
+        • {top_product} is currently the best-selling product.
+        
+        Generated using AI-Powered Tally Analytics Platform
+        """
+
+        st.subheader("Export Report")
+        st.download_button(
+        label="📥 Download Analytics Report",
+        data=report,
+        file_name="analytics_report.txt",
+        mime="text/plain"
+        )
