@@ -2,6 +2,61 @@ import streamlit as st
 import pandas as pd
 import plotly.express as px
 from datetime import datetime
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.lib.enums import TA_CENTER
+
+from io import BytesIO
+
+def create_pdf_report(report_text):
+
+    buffer = BytesIO()
+    
+    doc = SimpleDocTemplate(buffer)
+
+    styles = getSampleStyleSheet()
+
+    title_style = styles["Title"]
+    title_style.alignment = TA_CENTER
+    heading_style = styles["Heading2"]
+
+    content = []
+
+    content.append(
+        Paragraph(
+            "AI-Powered Analytics Report",
+            title_style
+        )
+    )
+
+    content.append(
+        Spacer(1, 20)
+    )
+
+    for line in report_text.split("\n"):
+
+        if (
+            "Business Insights:" in line
+            or "KEY PERFORMANCE INDICATORS" in line
+        ):
+            content.append(
+            Paragraph(line, heading_style)
+        )
+
+        else:
+            content.append(
+                Paragraph(line, styles["Normal"])
+            )
+
+        content.append(
+            Spacer(1, 6)
+        )
+
+    doc.build(content)
+
+    buffer.seek(0)
+
+    return buffer
 
 st.title("AI-Powered Tally Analytics Platform")
 st.caption(
@@ -323,29 +378,37 @@ if uploaded_file is not None:
         "%d-%m-%Y %H:%M:%S"
         )
         report = f"""
-        AI-Powered Tally Analytics Report
 
         Generated on: {generated_time}
 
-        Total Revenue: ₹{total_revenue:,.0f}
+
+        KEY PERFORMANCE INDICATORS
+
+        Total Revenue: Rs. {total_revenue:,.0f}
         Total Orders: {total_orders}
-        Average Revenue per Order: ₹{average_revenue_per_order:,.0f}
+        Average Revenue per Order: Rs. {average_revenue_per_order:,.0f}
 
         Top Product: {top_product}
         Top Category: {top_category['Category']}
+
+             -----------------------------------------------------------------------------------------------------------------------------------
 
         Business Insights:
         • {top_category['Category']} is the highest revenue category, contributing {category_share:.1f}% of total revenue.
         • {top_city_name} generates the highest revenue among all cities.
         • {top_product} is currently the best-selling product.
-        
-        Generated using AI-Powered Tally Analytics Platform
+
+             -----------------------------------------------------------------------------------------------------------------------------------
+
+        Generated using AI-Powered Analytics Platform
         """
 
         st.subheader("Export Report")
+        pdf_file = create_pdf_report(report)
+
         st.download_button(
-        label="📥 Download Analytics Report",
-        data=report,
-        file_name="analytics_report.txt",
-        mime="text/plain"
+            label="📄 Download PDF Report",
+            data=pdf_file,
+            file_name="AI_Analytics_Report.pdf",
+            mime="application/pdf"
         )
