@@ -8,10 +8,11 @@ from reportlab.lib.enums import TA_CENTER
 
 from io import BytesIO
 
+
 def create_pdf_report(report_text):
 
     buffer = BytesIO()
-    
+
     doc = SimpleDocTemplate(buffer)
 
     styles = getSampleStyleSheet()
@@ -22,41 +23,26 @@ def create_pdf_report(report_text):
 
     content = []
 
-    content.append(
-        Paragraph(
-            "AI-Powered Analytics Report",
-            title_style
-        )
-    )
+    content.append(Paragraph("AI-Powered Analytics Report", title_style))
 
-    content.append(
-        Spacer(1, 20)
-    )
+    content.append(Spacer(1, 20))
 
     for line in report_text.split("\n"):
 
-        if (
-            "Business Insights:" in line
-            or "KEY PERFORMANCE INDICATORS" in line
-        ):
-            content.append(
-            Paragraph(line, heading_style)
-        )
+        if "Business Insights:" in line or "KEY PERFORMANCE INDICATORS" in line:
+            content.append(Paragraph(line, heading_style))
 
         else:
-            content.append(
-                Paragraph(line, styles["Normal"])
-            )
+            content.append(Paragraph(line, styles["Normal"]))
 
-        content.append(
-            Spacer(1, 6)
-        )
+        content.append(Spacer(1, 6))
 
     doc.build(content)
 
     buffer.seek(0)
 
     return buffer
+
 
 st.title("AI-Powered Tally Analytics Platform")
 st.caption(
@@ -304,19 +290,65 @@ if uploaded_file is not None:
 
         st.subheader("Monthly Revenue Trend")
 
-        monthly_revenue = (
-            df.groupby(df["Date"].dt.strftime("%Y-%m"))["Revenue"].sum().reset_index()
-        )
+        df["Month"] = df["Date"].dt.strftime("%Y-%m")
+
+        monthly_revenue = df.groupby("Month")["Revenue"].sum().reset_index()
 
         fig = px.line(
             monthly_revenue,
-            x="Date",
+            x="Month",
             y="Revenue",
             title="Monthly Revenue Trend",
             markers=True,
         )
 
         st.plotly_chart(fig)
+
+        best_month = monthly_revenue.loc[monthly_revenue["Revenue"].idxmax()]
+        best_month_name = pd.to_datetime(best_month["Month"]).strftime("%B %Y")
+
+        st.success(
+            f"Highest revenue month: {best_month_name} "
+            f"(Rs. {best_month['Revenue']:,.0f})"
+        )
+
+        worst_month = monthly_revenue.loc[monthly_revenue["Revenue"].idxmin()]
+        worst_month_name = pd.to_datetime(worst_month["Month"]).strftime("%B %Y")
+
+        st.warning(
+            f"Lowest revenue month: {worst_month_name} "
+            f"(Rs. {worst_month['Revenue']:,.0f})"
+        )
+
+        first = monthly_revenue.iloc[0]["Revenue"]
+        last = monthly_revenue.iloc[-1]["Revenue"]
+
+        if last > first:
+
+            st.success("Revenue shows an overall upward trend.")
+
+        elif last < first:
+
+            st.error(
+                "Overall revenue ended lower than it began, indicating a downward yearly trend.."
+            )
+
+        else:
+
+            st.info("Revenue remained stable throughout the year.")
+
+        monthly_revenue["Growth"] = monthly_revenue["Revenue"].diff()
+        monthly_revenue["Growth %"] = monthly_revenue["Revenue"].pct_change() * 100
+
+        monthly_revenue["Growth %"] = monthly_revenue["Revenue"].pct_change() * 100
+
+        growth_month = monthly_revenue.loc[monthly_revenue["Growth"].idxmax()]
+
+        st.info(
+        f"Highest monthly growth occurred in {growth_month['Month']} "
+        f"({growth_month['Growth %']:.1f}%, "
+        f"+Rs. {growth_month['Growth']:,.0f})"
+        )
 
         st.subheader("Revenue by Category")
 
@@ -374,9 +406,7 @@ if uploaded_file is not None:
             f"Top revenue city is {top_city['City']} " f"(₹{top_city['Revenue']:,.0f})"
         )
 
-        generated_time = datetime.now().strftime(
-        "%d-%m-%Y %H:%M:%S"
-        )
+        generated_time = datetime.now().strftime("%d-%m-%Y %H:%M:%S")
         report = f"""
 
         Generated on: {generated_time}
@@ -410,5 +440,5 @@ if uploaded_file is not None:
             label="📄 Download PDF Report",
             data=pdf_file,
             file_name="AI_Analytics_Report.pdf",
-            mime="application/pdf"
+            mime="application/pdf",
         )
