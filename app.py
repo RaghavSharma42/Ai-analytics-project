@@ -44,12 +44,12 @@ def create_pdf_report(report_text):
     return buffer
 
 
-st.title("AI-Powered Tally Analytics Platform")
+st.title("AI-Powered Analytics Platform")
 st.caption(
-    "Upload sales or Tally data to generate KPIs, charts and AI-powered business insights."
+    "Upload any dataset to generate KPIs, charts and AI-powered business insights."
 )
 uploaded_file = st.sidebar.file_uploader(
-    "Upload Excel or CSV File", type=["csv", "xlsx"]
+    "Upload Excel ,CSV  or Xls File", type=["csv", "xlsx", "xls"]
 )
 
 if uploaded_file is None:
@@ -57,7 +57,7 @@ if uploaded_file is None:
     st.info("""
     Welcome to the AI-Powered Analytics Platform.
 
-    Upload a CSV or Excel file to:
+    Upload a CSV ,Excel or Xls file to:
 
     • Explore your data
     • Generate KPIs
@@ -75,6 +75,20 @@ if uploaded_file is not None:
 
     else:
         df = pd.read_excel(uploaded_file)
+    
+    # Reset mapping if a different file is uploaded
+    if (
+        "last_uploaded_file" not in st.session_state
+        or st.session_state["last_uploaded_file"] != uploaded_file.name
+    ):
+        st.session_state["last_uploaded_file"] = uploaded_file.name
+        st.session_state["mapping_done"] = False
+
+        if "df" in st.session_state:
+            del st.session_state["df"]
+
+        if st.session_state.get("mapping_done", False):
+            df = st.session_state["df"]
 
     dataset_choice = st.selectbox(
         "Dataset Type", ["Auto Detect", "Sales", "HR", "Finance", "Inventory"]
@@ -104,7 +118,7 @@ if uploaded_file is not None:
     st.success(f"Current Dataset Type: {dataset_type}")
 
     if dataset_type == "Sales":
-        required_columns = ["Revenue", "Product"]
+            required_columns = ["Revenue", "Product", "Category", "City", "Date"]
 
     elif dataset_type == "HR":
         required_columns = ["Salary", "Department"]
@@ -116,13 +130,16 @@ if uploaded_file is not None:
         required_columns = ["Stock", "Quantity"]
 
     else:
-        required_columns = []
+        required_columns = [
+            "Date",
+            "Revenue",
+            "Category",
+            "Product",
+            "City",
+            "OrderID",
+        ]
 
-    missing_columns = [col for col in required_columns if col not in df.columns]
-
-    if missing_columns:
-        st.error(f"{dataset_type} dataset requires: {', '.join(missing_columns)}")
-        st.stop()
+    mapping_needed = any(col not in df.columns for col in required_columns)
 
     if dataset_type == "Sales":
         st.info(
@@ -154,31 +171,61 @@ if uploaded_file is not None:
         "OrderID": "OrderID",
     }
 
-    show_mapping = st.checkbox("Enable Column Mapping")
-
-    if show_mapping:
+    if mapping_needed and not st.session_state.get("mapping_done", False):
 
         with st.expander("Column Mapping", expanded=True):
 
-            required_fields = [
-                "Date",
-                "Revenue",
-                "Category",
-                "Product",
-                "City",
-                "OrderID",
-            ]
+                required_fields = [
+                    "Date",
+                    "Revenue",
+                    "Category",
+                    "Product",
+                    "City",
+                    "OrderID",
+                ]
 
-            column_mapping = {}
+                column_mapping = {}
 
-            for field in required_fields:
-                column_mapping[field] = st.selectbox(
-                    f"Select column for {field}", df.columns, key=field
-                )
+                for field in required_fields:
+                    column_mapping[field] = st.selectbox(
+                        f"Select column for {field}", df.columns, key=field
+                    )
+                if st.button("Apply Mapping"):
+                    rename_dict = {}
 
-    if dataset_type == "Sales":
+                    for standard_name, original_name in column_mapping.items():
+                        rename_dict[original_name] = standard_name
 
-        df["Date"] = pd.to_datetime(df["Date"], format="%d-%m-%Y")
+                    df = df.rename(columns=rename_dict)
+                    st.session_state["df"] = df
+                    st.session_state["mapping_done"] = True
+                    st.rerun()
+
+    if st.session_state.get("mapping_done", False):
+
+        st.success("✅ Column mapping applied successfully")
+
+        if st.button("Edit Mapping"):
+            st.session_state["mapping_done"] = False
+            st.rerun()
+
+        df = st.session_state["df"]
+
+        missing_columns = [col for col in required_columns if col not in df.columns]
+
+        if missing_columns:
+            st.error(f"Missing columns: {', '.join(missing_columns)}")
+        else:
+            st.success("Validation passed")
+
+    can_show_dashboard = (
+    not mapping_needed
+    or st.session_state.get("mapping_done", False)
+    )
+
+    if dataset_type == "Sales" and can_show_dashboard:
+
+        df["Date"] = pd.to_datetime(df["Date"], errors="coerce")
 
         categories = ["All"] + sorted(df["Category"].unique().tolist())
 
@@ -237,9 +284,9 @@ if uploaded_file is not None:
 
         col4.metric("Duplicate Rows", duplicate_rows)
 
-        total_revenue = df[column_mapping["Revenue"]].sum()
+        total_revenue = df["Revenue"].sum()
 
-        total_orders = df[column_mapping["OrderID"]].nunique()
+        total_orders = df["OrderID"].nunique()
 
         st.subheader("Top Products by Revenue")
 
@@ -252,8 +299,16 @@ if uploaded_file is not None:
         )
 
         fig = px.bar(
-            product_revenue, x="Product", y="Revenue", title="Top Products by Revenue"
+            product_revenue,
+            x="Product",
+            y="Revenue",
+            title="Top Products by Revenue",
+            text="Revenue",
         )
+
+        fig.update_traces(texttemplate="₹%{text:,.0f}", textposition="outside")
+
+        fig.update_layout(showlegend=False)
 
         st.plotly_chart(fig)
 
@@ -266,8 +321,12 @@ if uploaded_file is not None:
             .sort_values("Revenue", ascending=False)
         )
 
-        fig = px.bar(city_revenue, x="City", y="Revenue", title="Revenue by City")
+        fig = px.bar(
+            city_revenue, x="City", y="Revenue", title="Revenue by City", text="Revenue"
+        )
 
+        fig.update_traces(texttemplate="₹%{text:,.0f}", textposition="outside")
+        fig.update_layout(showlegend=False)
         st.plotly_chart(fig)
 
         kpi1, kpi2, kpi3, kpi4 = st.columns(4)
@@ -280,11 +339,7 @@ if uploaded_file is not None:
 
         kpi3.metric("Avg Revenue / Order", f"₹{average_revenue_per_order:,.0f}")
 
-        top_product = (
-            df.groupby(column_mapping["Product"])[column_mapping["Revenue"]]
-            .sum()
-            .idxmax()
-        )
+        top_product = df.groupby("Product")["Revenue"].sum().idxmax()
 
         kpi4.metric("Top Product", top_product)
 
@@ -303,6 +358,8 @@ if uploaded_file is not None:
         )
 
         st.plotly_chart(fig)
+
+        fig.update_traces(marker=dict(size=8))
 
         best_month = monthly_revenue.loc[monthly_revenue["Revenue"].idxmax()]
         best_month_name = pd.to_datetime(best_month["Month"]).strftime("%B %Y")
@@ -345,9 +402,9 @@ if uploaded_file is not None:
         growth_month = monthly_revenue.loc[monthly_revenue["Growth"].idxmax()]
 
         st.info(
-        f"Highest monthly growth occurred in {growth_month['Month']} "
-        f"({growth_month['Growth %']:.1f}%, "
-        f"+Rs. {growth_month['Growth']:,.0f})"
+            f"Highest monthly growth occurred in {growth_month['Month']} "
+            f"({growth_month['Growth %']:.1f}%, "
+            f"+Rs. {growth_month['Growth']:,.0f})"
         )
 
         st.subheader("Revenue by Category")
@@ -355,12 +412,20 @@ if uploaded_file is not None:
         category_revenue = df.groupby("Category")["Revenue"].sum().reset_index()
 
         fig = px.bar(
-            category_revenue, x="Category", y="Revenue", title="Revenue by Category"
+            category_revenue,
+            x="Category",
+            y="Revenue",
+            title="Revenue by Category",
+            text="Revenue",
         )
+
+        fig.update_traces(texttemplate="₹%{text:,.0f}", textposition="outside")
+
+        fig.update_layout(showlegend=False)
 
         st.plotly_chart(fig)
 
-        st.subheader("AI Insights")
+        st.subheader("AI Business Insights")
 
         top_category = category_revenue.sort_values("Revenue", ascending=False).iloc[0]
 
@@ -368,19 +433,25 @@ if uploaded_file is not None:
             top_category["Revenue"] / category_revenue["Revenue"].sum()
         ) * 100
 
-        st.success(f"Top selling product is {top_product}.")
+        top_product_row = product_revenue.sort_values("Revenue", ascending=False).iloc[
+            0
+        ]
+
+        st.success(
+            f"{top_product_row['Product']} is the highest-performing product based on total revenue "
+            f"(₹{top_product_row['Revenue']:,.0f})."
+        )
 
         st.info(
-            f"Highest revenue comes from {top_category['Category']} "
-            f"(₹{top_category['Revenue']:,.0f})"
+            f"{top_category['Category']} contributes the largest share of total revenue "
+            f"(₹{top_category['Revenue']:,.0f})."
         )
 
         if category_share > 40:
 
             st.warning(
-                f"{top_category['Category']} dominates revenue with "
-                f"{category_share:.1f}% contribution. "
-                f"Consider increasing inventory and marketing focus."
+                f"{top_category['Category']} contributes {category_share:.1f}% of total revenue, "
+                f"making it a key business driver. Consider prioritizing inventory and marketing efforts."
             )
 
         elif category_share > 25:
@@ -403,7 +474,8 @@ if uploaded_file is not None:
         top_city = city_revenue.sort_values("Revenue", ascending=False).iloc[0]
         top_city_name = top_city["City"]
         st.info(
-            f"Top revenue city is {top_city['City']} " f"(₹{top_city['Revenue']:,.0f})"
+            f"{top_city['City']} is the strongest-performing market, generating "
+            f"₹{top_city['Revenue']:,.0f} in revenue."
         )
 
         generated_time = datetime.now().strftime("%d-%m-%Y %H:%M:%S")
