@@ -75,7 +75,7 @@ if uploaded_file is not None:
 
     else:
         df = pd.read_excel(uploaded_file)
-    
+
     # Reset mapping if a different file is uploaded
     if (
         "last_uploaded_file" not in st.session_state
@@ -118,7 +118,9 @@ if uploaded_file is not None:
     st.success(f"Current Dataset Type: {dataset_type}")
 
     if dataset_type == "Sales":
-            required_columns = ["Revenue", "Product", "Category", "City", "Date"]
+        required_columns = ["Revenue"]
+
+        optional_columns = ["Product", "Category", "City", "Date", "OrderID"]
 
     elif dataset_type == "HR":
         required_columns = ["Salary", "Department"]
@@ -175,31 +177,31 @@ if uploaded_file is not None:
 
         with st.expander("Column Mapping", expanded=True):
 
-                required_fields = [
-                    "Date",
-                    "Revenue",
-                    "Category",
-                    "Product",
-                    "City",
-                    "OrderID",
-                ]
+            required_fields = [
+                "Date",
+                "Revenue",
+                "Category",
+                "Product",
+                "City",
+                "OrderID",
+            ]
 
-                column_mapping = {}
+            column_mapping = {}
 
-                for field in required_fields:
-                    column_mapping[field] = st.selectbox(
-                        f"Select column for {field}", df.columns, key=field
-                    )
-                if st.button("Apply Mapping"):
-                    rename_dict = {}
+            for field in required_fields:
+                column_mapping[field] = st.selectbox(
+                    f"Select column for {field}", df.columns, key=field
+                )
+            if st.button("Apply Mapping"):
+                rename_dict = {}
 
-                    for standard_name, original_name in column_mapping.items():
-                        rename_dict[original_name] = standard_name
+                for standard_name, original_name in column_mapping.items():
+                    rename_dict[original_name] = standard_name
 
-                    df = df.rename(columns=rename_dict)
-                    st.session_state["df"] = df
-                    st.session_state["mapping_done"] = True
-                    st.rerun()
+                df = df.rename(columns=rename_dict)
+                st.session_state["df"] = df
+                st.session_state["mapping_done"] = True
+                st.rerun()
 
     if st.session_state.get("mapping_done", False):
 
@@ -211,35 +213,48 @@ if uploaded_file is not None:
 
         df = st.session_state["df"]
 
-        missing_columns = [col for col in required_columns if col not in df.columns]
+        missing_required = [col for col in required_columns if col not in df.columns]
 
-        if missing_columns:
-            st.error(f"Missing columns: {', '.join(missing_columns)}")
-        else:
-            st.success("Validation passed")
+        if missing_required:
+            st.error(f"Required columns missing: {', '.join(missing_required)}")
+            st.stop()
 
-    can_show_dashboard = (
-    not mapping_needed
-    or st.session_state.get("mapping_done", False)
+    can_show_dashboard = not mapping_needed or st.session_state.get(
+        "mapping_done", False
     )
 
     if dataset_type == "Sales" and can_show_dashboard:
 
-        df["Date"] = pd.to_datetime(df["Date"], errors="coerce")
+        # Date
+        if "Date" in df.columns:
+            df["Date"] = pd.to_datetime(df["Date"], errors="coerce")
 
-        categories = ["All"] + sorted(df["Category"].unique().tolist())
+        if "Revenue" in df.columns:
+            df["Revenue"] = (
+                df["Revenue"].astype(str).str.replace(r"[^\d.-]", "", regex=True)
+            )
 
-        selected_category = st.sidebar.selectbox("Filter by Category", categories)
+            df["Revenue"] = pd.to_numeric(df["Revenue"], errors="coerce").fillna(0)
 
-        if selected_category != "All":
-            df = df[df["Category"] == selected_category]
+        # Category Filter
+        if "Category" in df.columns:
 
-        cities = ["All"] + sorted(df["City"].unique().tolist())
+            categories = ["All"] + sorted(df["Category"].dropna().unique().tolist())
 
-        selected_city = st.sidebar.selectbox("Filter by City", cities)
+            selected_category = st.sidebar.selectbox("Filter by Category", categories)
 
-        if selected_city != "All":
-            df = df[df["City"] == selected_city]
+            if selected_category != "All":
+                df = df[df["Category"] == selected_category]
+
+        # City Filter
+        if "City" in df.columns:
+
+            cities = ["All"] + sorted(df["City"].dropna().unique().tolist())
+
+            selected_city = st.sidebar.selectbox("Filter by City", cities)
+
+            if selected_city != "All":
+                df = df[df["City"] == selected_city]
 
         min_date = df["Date"].min()
         max_date = df["Date"].max()
@@ -286,199 +301,257 @@ if uploaded_file is not None:
 
         total_revenue = df["Revenue"].sum()
 
-        total_orders = df["OrderID"].nunique()
+        if "OrderID" in df.columns:
+            total_orders = df["OrderID"].nunique()
+        else:
+            total_orders = len(df)
 
-        st.subheader("Top Products by Revenue")
+        if {"Product", "Revenue"}.issubset(df.columns):
 
-        product_revenue = (
-            df.groupby("Product")["Revenue"]
-            .sum()
-            .reset_index()
-            .sort_values("Revenue", ascending=False)
-            .head(10)
-        )
+            st.subheader("Top Products by Revenue")
 
-        fig = px.bar(
-            product_revenue,
-            x="Product",
-            y="Revenue",
-            title="Top Products by Revenue",
-            text="Revenue",
-        )
-
-        fig.update_traces(texttemplate="₹%{text:,.0f}", textposition="outside")
-
-        fig.update_layout(showlegend=False)
-
-        st.plotly_chart(fig)
-
-        st.subheader("Revenue by City")
-
-        city_revenue = (
-            df.groupby("City")["Revenue"]
-            .sum()
-            .reset_index()
-            .sort_values("Revenue", ascending=False)
-        )
-
-        fig = px.bar(
-            city_revenue, x="City", y="Revenue", title="Revenue by City", text="Revenue"
-        )
-
-        fig.update_traces(texttemplate="₹%{text:,.0f}", textposition="outside")
-        fig.update_layout(showlegend=False)
-        st.plotly_chart(fig)
-
-        kpi1, kpi2, kpi3, kpi4 = st.columns(4)
-
-        kpi1.metric("Total Revenue", f"₹{total_revenue:,.0f}")
-
-        kpi2.metric("Total Orders", total_orders)
-
-        average_revenue_per_order = total_revenue / total_orders
-
-        kpi3.metric("Avg Revenue / Order", f"₹{average_revenue_per_order:,.0f}")
-
-        top_product = df.groupby("Product")["Revenue"].sum().idxmax()
-
-        kpi4.metric("Top Product", top_product)
-
-        st.subheader("Monthly Revenue Trend")
-
-        df["Month"] = df["Date"].dt.strftime("%Y-%m")
-
-        monthly_revenue = df.groupby("Month")["Revenue"].sum().reset_index()
-
-        fig = px.line(
-            monthly_revenue,
-            x="Month",
-            y="Revenue",
-            title="Monthly Revenue Trend",
-            markers=True,
-        )
-
-        st.plotly_chart(fig)
-
-        fig.update_traces(marker=dict(size=8))
-
-        best_month = monthly_revenue.loc[monthly_revenue["Revenue"].idxmax()]
-        best_month_name = pd.to_datetime(best_month["Month"]).strftime("%B %Y")
-
-        st.success(
-            f"Highest revenue month: {best_month_name} "
-            f"(Rs. {best_month['Revenue']:,.0f})"
-        )
-
-        worst_month = monthly_revenue.loc[monthly_revenue["Revenue"].idxmin()]
-        worst_month_name = pd.to_datetime(worst_month["Month"]).strftime("%B %Y")
-
-        st.warning(
-            f"Lowest revenue month: {worst_month_name} "
-            f"(Rs. {worst_month['Revenue']:,.0f})"
-        )
-
-        first = monthly_revenue.iloc[0]["Revenue"]
-        last = monthly_revenue.iloc[-1]["Revenue"]
-
-        if last > first:
-
-            st.success("Revenue shows an overall upward trend.")
-
-        elif last < first:
-
-            st.error(
-                "Overall revenue ended lower than it began, indicating a downward yearly trend.."
+            product_revenue = (
+                df.groupby("Product")["Revenue"]
+                .sum()
+                .reset_index()
+                .sort_values("Revenue", ascending=False)
+                .head(10)
             )
 
-        else:
+            fig = px.bar(
+                product_revenue,
+                x="Product",
+                y="Revenue",
+                title="Top Products by Revenue",
+                text="Revenue",
+            )
 
-            st.info("Revenue remained stable throughout the year.")
+            fig.update_traces(texttemplate="₹%{text:,.0f}", textposition="outside")
 
-        monthly_revenue["Growth"] = monthly_revenue["Revenue"].diff()
-        monthly_revenue["Growth %"] = monthly_revenue["Revenue"].pct_change() * 100
+            fig.update_layout(showlegend=False)
 
-        monthly_revenue["Growth %"] = monthly_revenue["Revenue"].pct_change() * 100
+            st.plotly_chart(fig)
 
-        growth_month = monthly_revenue.loc[monthly_revenue["Growth"].idxmax()]
+        if {"City", "Revenue"}.issubset(df.columns):
 
-        st.info(
-            f"Highest monthly growth occurred in {growth_month['Month']} "
-            f"({growth_month['Growth %']:.1f}%, "
-            f"+Rs. {growth_month['Growth']:,.0f})"
-        )
+            st.subheader("Revenue by City")
 
-        st.subheader("Revenue by Category")
+            city_revenue = (
+                df.groupby("City")["Revenue"]
+                .sum()
+                .reset_index()
+                .sort_values("Revenue", ascending=False)
+            )
 
-        category_revenue = df.groupby("Category")["Revenue"].sum().reset_index()
+            fig = px.bar(
+                city_revenue,
+                x="City",
+                y="Revenue",
+                title="Revenue by City",
+                text="Revenue",
+            )
 
-        fig = px.bar(
-            category_revenue,
-            x="Category",
-            y="Revenue",
-            title="Revenue by Category",
-            text="Revenue",
-        )
+            fig.update_traces(texttemplate="₹%{text:,.0f}", textposition="outside")
+            fig.update_layout(showlegend=False)
+            st.plotly_chart(fig)
 
-        fig.update_traces(texttemplate="₹%{text:,.0f}", textposition="outside")
+        average_revenue = total_revenue / total_orders if total_orders > 0 else 0
 
-        fig.update_layout(showlegend=False)
+        metrics = [
+            ("Total Revenue", f"₹{total_revenue:,.0f}"),
+            ("Total Orders", total_orders),
+            ("Avg Revenue / Order", f"₹{average_revenue:,.0f}"),
+        ]
+
+        cols = st.columns(len(metrics))
+
+        top_product = "N/A"
+
+        if {"Product", "Revenue"}.issubset(df.columns):
+
+            top_product = df.groupby("Product")["Revenue"].sum().idxmax()
+
+        metrics.append(("Top Product is ", top_product))
+
+        for col, (title, value) in zip(cols, metrics):
+            col.metric(title, value)
+
+        if {"Date", "Revenue"}.issubset(df.columns):
+
+            st.subheader("Monthly Revenue Trend")
+
+            df["Month"] = df["Date"].dt.strftime("%Y-%m")
+
+            monthly_revenue = df.groupby("Month")["Revenue"].sum().reset_index()
+
+            fig = px.line(
+                monthly_revenue,
+                x="Month",
+                y="Revenue",
+                title="Monthly Revenue Trend",
+                markers=True,
+            )
+
+            st.plotly_chart(fig)
+
+            fig.update_traces(marker=dict(size=8))
+
+            best_month = monthly_revenue.loc[monthly_revenue["Revenue"].idxmax()]
+            best_month_name = pd.to_datetime(best_month["Month"]).strftime("%B %Y")
+
+            st.success(
+                f"Highest revenue month: {best_month_name} "
+                f"(Rs. {best_month['Revenue']:,.0f})"
+            )
+
+            worst_month = monthly_revenue.loc[monthly_revenue["Revenue"].idxmin()]
+            worst_month_name = pd.to_datetime(worst_month["Month"]).strftime("%B %Y")
+
+            st.warning(
+                f"Lowest revenue month: {worst_month_name} "
+                f"(Rs. {worst_month['Revenue']:,.0f})"
+            )
+
+            first = monthly_revenue.iloc[0]["Revenue"]
+            last = monthly_revenue.iloc[-1]["Revenue"]
+
+            if last > first:
+
+                st.success("Revenue shows an overall upward trend.")
+
+            elif last < first:
+
+                st.error(
+                    "Overall revenue ended lower than it began, indicating a downward yearly trend.."
+                )
+
+            else:
+
+                st.info("Revenue remained stable throughout the year.")
+
+            monthly_revenue["Growth"] = monthly_revenue["Revenue"].diff()
+            monthly_revenue["Growth %"] = monthly_revenue["Revenue"].pct_change() * 100
+
+            monthly_revenue["Growth %"] = monthly_revenue["Revenue"].pct_change() * 100
+
+            growth_month = monthly_revenue.loc[monthly_revenue["Growth"].idxmax()]
+
+            st.info(
+                f"Highest monthly growth occurred in {growth_month['Month']} "
+                f"({growth_month['Growth %']:.1f}%, "
+                f"+Rs. {growth_month['Growth']:,.0f})"
+            )
+
+        if {"Category", "Revenue"}.issubset(df.columns):
+
+            st.subheader("Revenue by Category")
+
+            category_revenue = df.groupby("Category")["Revenue"].sum().reset_index()
+
+            fig = px.bar(
+                category_revenue,
+                x="Category",
+                y="Revenue",
+                title="Revenue by Category",
+                text="Revenue",
+            )
+
+            fig.update_traces(texttemplate="₹%{text:,.0f}", textposition="outside")
+
+            fig.update_layout(showlegend=False)
 
         st.plotly_chart(fig)
+
+        top_category_name = "N/A"
+        category_share = 0
+        top_city_name = "N/A"
 
         st.subheader("AI Business Insights")
 
-        top_category = category_revenue.sort_values("Revenue", ascending=False).iloc[0]
+        # Product insight (works if Product & Revenue exist)
+        if {"Product", "Revenue"}.issubset(df.columns):
 
-        category_share = (
-            top_category["Revenue"] / category_revenue["Revenue"].sum()
-        ) * 100
-
-        top_product_row = product_revenue.sort_values("Revenue", ascending=False).iloc[
-            0
-        ]
-
-        st.success(
-            f"{top_product_row['Product']} is the highest-performing product based on total revenue "
-            f"(₹{top_product_row['Revenue']:,.0f})."
-        )
-
-        st.info(
-            f"{top_category['Category']} contributes the largest share of total revenue "
-            f"(₹{top_category['Revenue']:,.0f})."
-        )
-
-        if category_share > 40:
-
-            st.warning(
-                f"{top_category['Category']} contributes {category_share:.1f}% of total revenue, "
-                f"making it a key business driver. Consider prioritizing inventory and marketing efforts."
-            )
-
-        elif category_share > 25:
-
-            st.info(
-                f"{top_category['Category']} is a strong performing category, "
-                f"contributing {category_share:.1f}% of total revenue. "
-                f"Consider prioritizing it in future sales strategies."
-            )
-
-        else:
+            top_product_row = product_revenue.sort_values(
+                "Revenue", ascending=False
+            ).iloc[0]
 
             st.success(
-                f"Revenue is well distributed across categories. "
-                f"Top category contributes {category_share:.1f}%."
+                f"{top_product_row['Product']} is the highest-performing product based on total revenue "
+                f"(₹{top_product_row['Revenue']:,.0f})."
             )
 
-        city_revenue = df.groupby("City")["Revenue"].sum().reset_index()
+        # Category insights
+        if {"Category", "Revenue"}.issubset(df.columns):
 
-        top_city = city_revenue.sort_values("Revenue", ascending=False).iloc[0]
-        top_city_name = top_city["City"]
-        st.info(
-            f"{top_city['City']} is the strongest-performing market, generating "
-            f"₹{top_city['Revenue']:,.0f} in revenue."
-        )
+            top_category = category_revenue.sort_values(
+                "Revenue", ascending=False
+            ).iloc[0]
+            top_category_name = top_category["Category"]
+
+            st.info(
+                f"{top_category['Category']} contributes the largest share of total revenue "
+                f"(₹{top_category['Revenue']:,.0f})."
+            )
+
+            category_share = (
+                top_category["Revenue"] / category_revenue["Revenue"].sum()
+            ) * 100
+
+            if category_share > 40:
+
+                st.warning(
+                    f"{top_category['Category']} contributes {category_share:.1f}% of total revenue, "
+                    f"making it a key business driver. Consider prioritizing inventory and marketing efforts."
+                )
+
+            elif category_share > 25:
+
+                st.info(
+                    f"{top_category['Category']} is a strong performing category, "
+                    f"contributing {category_share:.1f}% of total revenue."
+                )
+
+            else:
+
+                st.success(
+                    f"Revenue is well distributed across categories. "
+                    f"Top category contributes {category_share:.1f}%."
+                )
+
+        # City insights
+        if {"City", "Revenue"}.issubset(df.columns):
+
+            city_revenue = df.groupby("City")["Revenue"].sum().reset_index()
+
+            top_city = city_revenue.sort_values(
+                "Revenue", ascending=False
+            ).iloc[0]
+
+            top_city_name = top_city["City"]
+
+            st.info(
+                f"{top_city['City']} is the strongest-performing market, generating "
+                f"₹{top_city['Revenue']:,.0f} in revenue."
+            )
 
         generated_time = datetime.now().strftime("%d-%m-%Y %H:%M:%S")
+        business_insights = []
+
+        if {"Category", "Revenue"}.issubset(df.columns):
+            business_insights.append(
+                f"• {top_category_name} is the highest revenue category, contributing {category_share:.1f}% of total revenue."
+            )
+
+        if {"City", "Revenue"}.issubset(df.columns):
+            business_insights.append(
+                f"• {top_city_name} generates the highest revenue among all cities."
+            )
+
+        if {"Product", "Revenue"}.issubset(df.columns):
+            business_insights.append(
+                f"• {top_product} is currently the best-selling product."
+            )
+
         report = f"""
 
         Generated on: {generated_time}
@@ -488,17 +561,16 @@ if uploaded_file is not None:
 
         Total Revenue: Rs. {total_revenue:,.0f}
         Total Orders: {total_orders}
-        Average Revenue per Order: Rs. {average_revenue_per_order:,.0f}
+        Average Revenue per Order: Rs. {average_revenue:,.0f}
 
         Top Product: {top_product}
-        Top Category: {top_category['Category']}
+        Top Category: {top_category_name}
 
              -----------------------------------------------------------------------------------------------------------------------------------
 
         Business Insights:
-        • {top_category['Category']} is the highest revenue category, contributing {category_share:.1f}% of total revenue.
-        • {top_city_name} generates the highest revenue among all cities.
-        • {top_product} is currently the best-selling product.
+
+        {chr(10).join(business_insights)}
 
              -----------------------------------------------------------------------------------------------------------------------------------
 
