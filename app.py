@@ -94,7 +94,9 @@ if uploaded_file is not None:
         "Dataset Type", ["Auto Detect", "Sales", "HR", "Finance", "Inventory"]
     )
 
-    columns = [col.lower() for col in df.columns]
+    column_lookup = {col.lower(): col for col in df.columns}
+
+    columns = list(column_lookup.keys())
 
     if dataset_choice == "Auto Detect":
 
@@ -117,13 +119,28 @@ if uploaded_file is not None:
 
     st.success(f"Current Dataset Type: {dataset_type}")
 
+    required_columns = []
+    optional_columns = []
     if dataset_type == "Sales":
         required_columns = ["Revenue"]
 
         optional_columns = ["Product", "Category", "City", "Date", "OrderID"]
 
     elif dataset_type == "HR":
-        required_columns = ["Salary", "Department"]
+        required_columns = ["EmployeeID"]
+
+        optional_columns = [
+            "Department",
+            "JobRole",
+            "Gender",
+            "Age",
+            "Salary",
+            "Attrition",
+            "PerformanceRating",
+            "YearsAtCompany",
+            "OverTime",
+            "JoiningDate",
+        ]
 
     elif dataset_type == "Finance":
         required_columns = ["Expense", "Profit"]
@@ -164,39 +181,139 @@ if uploaded_file is not None:
     with st.expander("Detected Columns"):
         st.write(df.columns.tolist())
 
-    column_mapping = {
-        "Date": "Date",
-        "Revenue": "Revenue",
-        "Category": "Category",
-        "Product": "Product",
-        "City": "City",
-        "OrderID": "OrderID",
-    }
+    if dataset_type == "Sales":
+        column_mapping = {
+            "Date": "Date",
+            "Revenue": "Revenue",
+            "Category": "Category",
+            "Product": "Product",
+            "City": "City",
+            "OrderID": "OrderID",
+        }
+
+    elif dataset_type == "HR":
+        column_mapping = {
+            "EmployeeID": "EmployeeID",
+            "Department": "Department",
+            "JobRole": "JobRole",
+            "Gender": "Gender",
+            "Age": "Age",
+            "Salary": "Salary",
+            "Attrition": "Attrition",
+            "PerformanceRating": "PerformanceRating",
+            "YearsAtCompany": "YearsAtCompany",
+            "OverTime": "OverTime",
+            "JoiningDate": "JoiningDate",
+        }
+
+    else:
+        column_mapping = {}
 
     if mapping_needed and not st.session_state.get("mapping_done", False):
 
         with st.expander("Column Mapping", expanded=True):
 
-            required_fields = [
-                "Date",
-                "Revenue",
-                "Category",
-                "Product",
-                "City",
-                "OrderID",
-            ]
+            required_fields = required_columns + optional_columns
 
             column_mapping = {}
 
+            column_aliases = {
+                # SALES
+                "Date": ["date", "orderdate", "order date", "salesdate", "sales date"],
+                "Revenue": [
+                    "revenue",
+                    "sales",
+                    "amount",
+                    "total sales",
+                    "total revenue",
+                ],
+                "Category": ["category", "product category", "segment"],
+                "Product": [
+                    "product",
+                    "product name",
+                    "productname",
+                    "item",
+                    "item name",
+                ],
+                "City": ["city", "location", "town"],
+                "OrderID": ["orderid", "order id", "order number", "ordernumber"],
+                # HR
+                "EmployeeID": [
+                    "employeeid",
+                    "employee id",
+                    "employeenumber",
+                    "employee number",
+                    "empid",
+                    "emp id",
+                    "id",
+                ],
+                "Department": ["department", "dept"],
+                "JobRole": ["jobrole", "job role", "role", "position"],
+                "Gender": ["gender", "sex"],
+                "Age": ["age", "employee age"],
+                "Salary": [
+                    "salary",
+                    "monthlyincome",
+                    "monthly income",
+                    "income",
+                    "pay",
+                ],
+                "Attrition": ["attrition", "turnover", "left", "resigned"],
+                "PerformanceRating": [
+                    "performancerating",
+                    "performance rating",
+                    "rating",
+                    "performance",
+                    "performance_score",
+                    "performance score",
+                ],
+                "YearsAtCompany": [
+                    "yearsatcompany",
+                    "years at company",
+                    "tenure",
+                    "experience",
+                    "experience_years",
+                ],
+                "OverTime": ["overtime", "over time"],
+                "JoiningDate": [
+                    "joiningdate",
+                    "joining date",
+                    "dateofjoining",
+                    "date of joining",
+                    "hiredate",
+                    "hire date",
+                    "joiningmonth",
+                    "joining month",
+                    "startdate",
+                    "start date",
+                ],
+            }
+
             for field in required_fields:
+                options = ["None"] + list(df.columns)
+
+                default_index = 0
+
+                aliases = column_aliases.get(field, [field.lower()])
+
+                for i, col in enumerate(df.columns):
+                    if col.lower() in aliases:
+                        default_index = i + 1
+                        break
+
                 column_mapping[field] = st.selectbox(
-                    f"Select column for {field}", df.columns, key=field
+                    f"Select column for {field}",
+                    options,
+                    index=default_index,
+                    key=f"{dataset_type}_{field}",
                 )
+
             if st.button("Apply Mapping"):
                 rename_dict = {}
 
                 for standard_name, original_name in column_mapping.items():
-                    rename_dict[original_name] = standard_name
+                    if original_name != "None":
+                        rename_dict[original_name] = standard_name
 
                 df = df.rename(columns=rename_dict)
                 st.session_state["df"] = df
@@ -523,9 +640,7 @@ if uploaded_file is not None:
 
             city_revenue = df.groupby("City")["Revenue"].sum().reset_index()
 
-            top_city = city_revenue.sort_values(
-                "Revenue", ascending=False
-            ).iloc[0]
+            top_city = city_revenue.sort_values("Revenue", ascending=False).iloc[0]
 
             top_city_name = top_city["City"]
 
