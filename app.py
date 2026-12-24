@@ -27,8 +27,9 @@ def create_pdf_report(report_text):
 
     content.append(Spacer(1, 20))
 
-    for line in report_text.split("\n"):
+    report_text = report_text.replace("₹", "Rs. ")
 
+    for line in report_text.split("\n"):
         if "Business Insights:" in line or "KEY PERFORMANCE INDICATORS" in line:
             content.append(Paragraph(line, heading_style))
 
@@ -86,9 +87,6 @@ if uploaded_file is not None:
 
         if "df" in st.session_state:
             del st.session_state["df"]
-
-        if st.session_state.get("mapping_done", False):
-            df = st.session_state["df"]
 
     dataset_choice = st.selectbox(
         "Dataset Type", ["Auto Detect", "Sales", "HR", "Finance", "Inventory"]
@@ -373,23 +371,24 @@ if uploaded_file is not None:
             if selected_city != "All":
                 df = df[df["City"] == selected_city]
 
-        min_date = df["Date"].min()
-        max_date = df["Date"].max()
+        if "Date" in df.columns and df["Date"].notna().any():
+            min_date = df["Date"].min()
+            max_date = df["Date"].max()
 
-        date_range = st.sidebar.date_input(
-            "Select Date Range",
-            value=(min_date, max_date),
-            min_value=min_date,
-            max_value=max_date,
-        )
+            date_range = st.sidebar.date_input(
+                "Select Date Range",
+                value=(min_date, max_date),
+                min_value=min_date,
+                max_value=max_date,
+            )
 
-        if len(date_range) == 2:
-            start_date, end_date = date_range
+            if len(date_range) == 2:
+                start_date, end_date = date_range
 
-            df = df[
-                (df["Date"] >= pd.Timestamp(start_date))
-                & (df["Date"] <= pd.Timestamp(end_date))
-            ]
+                df = df[
+                    (df["Date"] >= pd.Timestamp(start_date))
+                    & (df["Date"] <= pd.Timestamp(end_date))
+                ]
 
         with st.expander("Dataset Preview"):
             st.dataframe(df.head())
@@ -474,21 +473,19 @@ if uploaded_file is not None:
 
         average_revenue = total_revenue / total_orders if total_orders > 0 else 0
 
+        top_product = "N/A"
+
+        if {"Product", "Revenue"}.issubset(df.columns):
+            top_product = df.groupby("Product")["Revenue"].sum().idxmax()
+
         metrics = [
             ("Total Revenue", f"₹{total_revenue:,.0f}"),
             ("Total Orders", total_orders),
             ("Avg Revenue / Order", f"₹{average_revenue:,.0f}"),
+            ("Top Product", top_product),
         ]
 
         cols = st.columns(len(metrics))
-
-        top_product = "N/A"
-
-        if {"Product", "Revenue"}.issubset(df.columns):
-
-            top_product = df.groupby("Product")["Revenue"].sum().idxmax()
-
-        metrics.append(("Top Product is ", top_product))
 
         for col, (title, value) in zip(cols, metrics):
             col.metric(title, value)
@@ -509,9 +506,8 @@ if uploaded_file is not None:
                 markers=True,
             )
 
-            st.plotly_chart(fig)
-
             fig.update_traces(marker=dict(size=8))
+            st.plotly_chart(fig)
 
             best_month = monthly_revenue.loc[monthly_revenue["Revenue"].idxmax()]
             best_month_name = pd.to_datetime(best_month["Month"]).strftime("%B %Y")
@@ -549,8 +545,6 @@ if uploaded_file is not None:
             monthly_revenue["Growth"] = monthly_revenue["Revenue"].diff()
             monthly_revenue["Growth %"] = monthly_revenue["Revenue"].pct_change() * 100
 
-            monthly_revenue["Growth %"] = monthly_revenue["Revenue"].pct_change() * 100
-
             growth_month = monthly_revenue.loc[monthly_revenue["Growth"].idxmax()]
 
             st.info(
@@ -577,7 +571,7 @@ if uploaded_file is not None:
 
             fig.update_layout(showlegend=False)
 
-        st.plotly_chart(fig)
+            st.plotly_chart(fig)
 
         top_category_name = "N/A"
         category_share = 0
@@ -699,5 +693,261 @@ if uploaded_file is not None:
             label="📄 Download PDF Report",
             data=pdf_file,
             file_name="AI_Analytics_Report.pdf",
+            mime="application/pdf",
+        )
+
+    elif dataset_type == "HR" and can_show_dashboard:
+
+        # Clean numeric and date columns if present
+        for num_col in ["Salary", "Age", "PerformanceRating", "YearsAtCompany"]:
+            if num_col in df.columns:
+                df[num_col] = (
+                    df[num_col].astype(str).str.replace(r"[^\d.-]", "", regex=True)
+                )
+                df[num_col] = pd.to_numeric(df[num_col], errors="coerce")
+
+        if "JoiningDate" in df.columns:
+            df["JoiningDate"] = pd.to_datetime(df["JoiningDate"], errors="coerce")
+
+        # Sidebar filters (only show if column exists)
+        for filter_col in ["Department", "JobRole", "Gender", "OverTime"]:
+            if filter_col in df.columns:
+                options = ["All"] + sorted(
+                    df[filter_col].dropna().astype(str).unique().tolist()
+                )
+                selected = st.sidebar.selectbox(f"Filter by {filter_col}", options)
+                if selected != "All":
+                    df = df[df[filter_col].astype(str) == selected]
+
+        # Dataset preview & info
+        with st.expander("Dataset Preview"):
+            st.dataframe(df.head())
+
+        with st.expander("Dataset Information"):
+            col1, col2 = st.columns(2)
+            col1.metric("Total Rows", df.shape[0])
+            col2.metric("Total Columns", df.shape[1])
+
+        st.subheader("Data Quality Check")
+        col3, col4 = st.columns(2)
+        col3.metric("Missing Values", int(df.isnull().sum().sum()))
+        col4.metric("Duplicate Rows", int(df.duplicated().sum()))
+
+        # Normalize Attrition column to 1 (left) / 0 (stayed) if present
+        has_attrition = "Attrition" in df.columns
+        if has_attrition:
+            attr_clean = df["Attrition"].astype(str).str.strip().str.lower()
+            df["_AttritionFlag"] = attr_clean.isin(
+                ["yes", "1", "true", "left", "resigned"]
+            ).astype(int)
+
+        # Dynamic KPIs
+        st.subheader("Key Performance Indicators")
+        total_employees = df["EmployeeID"].nunique()
+        metrics = [("Total Employees", f"{total_employees:,}")]
+
+        avg_salary = None
+        if "Salary" in df.columns and df["Salary"].notna().any():
+            avg_salary = df["Salary"].mean()
+            metrics.append(("Avg Salary", f"₹{avg_salary:,.0f}"))
+
+        attrition_rate = None
+        if has_attrition and len(df) > 0:
+            attrition_rate = df["_AttritionFlag"].mean() * 100
+            metrics.append(("Attrition Rate", f"{attrition_rate:.1f}%"))
+
+        avg_tenure = None
+        if "YearsAtCompany" in df.columns and df["YearsAtCompany"].notna().any():
+            avg_tenure = df["YearsAtCompany"].mean()
+            metrics.append(("Avg Tenure", f"{avg_tenure:.1f} yrs"))
+
+        cols = st.columns(len(metrics))
+        for col, (title, value) in zip(cols, metrics):
+            col.metric(title, value)
+
+        # Charts
+        if "Department" in df.columns:
+            st.subheader("Headcount by Department")
+            dept_counts = (
+                df.groupby("Department")["EmployeeID"]
+                .nunique()
+                .reset_index(name="Employees")
+                .sort_values("Employees", ascending=False)
+            )
+            fig = px.bar(
+                dept_counts,
+                x="Department",
+                y="Employees",
+                title="Employees by Department",
+                text="Employees",
+            )
+            fig.update_traces(textposition="outside")
+            fig.update_layout(showlegend=False)
+            st.plotly_chart(fig)
+
+        if {"Department", "Salary"}.issubset(df.columns) and df["Salary"].notna().any():
+            st.subheader("Average Salary by Department")
+            dept_salary = (
+                df.groupby("Department")["Salary"]
+                .mean()
+                .reset_index()
+                .sort_values("Salary", ascending=False)
+            )
+            fig = px.bar(
+                dept_salary,
+                x="Department",
+                y="Salary",
+                title="Average Salary by Department",
+                text="Salary",
+            )
+            fig.update_traces(texttemplate="₹%{text:,.0f}", textposition="outside")
+            fig.update_layout(showlegend=False)
+            st.plotly_chart(fig)
+
+        if has_attrition and "Department" in df.columns:
+            st.subheader("Attrition Rate by Department")
+            dept_attr = (
+                df.groupby("Department")["_AttritionFlag"]
+                .mean()
+                .mul(100)
+                .reset_index(name="Attrition Rate (%)")
+                .sort_values("Attrition Rate (%)", ascending=False)
+            )
+            fig = px.bar(
+                dept_attr,
+                x="Department",
+                y="Attrition Rate (%)",
+                title="Attrition Rate (%) by Department",
+                text="Attrition Rate (%)",
+            )
+            fig.update_traces(texttemplate="%{text:.1f}%", textposition="outside")
+            fig.update_layout(showlegend=False)
+            st.plotly_chart(fig)
+
+        if "JobRole" in df.columns:
+            st.subheader("Headcount by Job Role")
+            role_counts = (
+                df.groupby("JobRole")["EmployeeID"]
+                .nunique()
+                .reset_index(name="Employees")
+                .sort_values("Employees", ascending=False)
+                .head(10)
+            )
+            fig = px.bar(
+                role_counts,
+                x="JobRole",
+                y="Employees",
+                title="Top Job Roles by Headcount",
+                text="Employees",
+            )
+            fig.update_traces(textposition="outside")
+            fig.update_layout(showlegend=False)
+            st.plotly_chart(fig)
+
+        if "JoiningDate" in df.columns and df["JoiningDate"].notna().any():
+            st.subheader("Hiring Trend Over Time")
+            hiring_trend = (
+                df.dropna(subset=["JoiningDate"])
+                .assign(Month=lambda x: x["JoiningDate"].dt.strftime("%Y-%m"))
+                .groupby("Month")["EmployeeID"]
+                .nunique()
+                .reset_index(name="Hires")
+            )
+            fig = px.line(
+                hiring_trend,
+                x="Month",
+                y="Hires",
+                title="Monthly Hiring Trend",
+                markers=True,
+            )
+            fig.update_traces(marker=dict(size=8))
+            st.plotly_chart(fig)
+
+        if "PerformanceRating" in df.columns and df["PerformanceRating"].notna().any():
+            st.subheader("Performance Rating Distribution")
+            rating_counts = (
+                df["PerformanceRating"].value_counts().sort_index().reset_index()
+            )
+            rating_counts.columns = ["Rating", "Employees"]
+            fig = px.bar(
+                rating_counts,
+                x="Rating",
+                y="Employees",
+                title="Employees by Performance Rating",
+                text="Employees",
+            )
+            fig.update_traces(textposition="outside")
+            fig.update_layout(showlegend=False)
+            st.plotly_chart(fig)
+
+        # AI Business Insights
+        st.subheader("AI Business Insights")
+        hr_insights = []
+
+        if "Department" in df.columns and not dept_counts.empty:
+            top_dept = dept_counts.iloc[0]
+            msg = f"{top_dept['Department']} has the largest workforce with {int(top_dept['Employees'])} employees."
+            st.info(msg)
+            hr_insights.append(f"• {msg}")
+
+        if {"Department", "Salary"}.issubset(df.columns) and df["Salary"].notna().any():
+            top_pay_dept = dept_salary.iloc[0]
+            msg = f"{top_pay_dept['Department']} has the highest average salary (₹{top_pay_dept['Salary']:,.0f})."
+            st.info(msg)
+            hr_insights.append(f"• {msg}")
+
+        if has_attrition and "Department" in df.columns and not dept_attr.empty:
+            high_attr_dept = dept_attr.iloc[0]
+            msg = f"{high_attr_dept['Department']} has the highest attrition rate at {high_attr_dept['Attrition Rate (%)']:.1f}%."
+            if high_attr_dept["Attrition Rate (%)"] >= 15:
+                st.warning(msg)
+            else:
+                st.success(msg)
+            hr_insights.append(f"• {msg}")
+
+        if attrition_rate is not None:
+            if attrition_rate >= 15:
+                st.warning(
+                    f"Overall attrition rate is high ({attrition_rate:.1f}%). Consider reviewing retention and workload factors."
+                )
+            else:
+                st.success(
+                    f"Overall attrition rate is within a manageable range ({attrition_rate:.1f}%)."
+                )
+
+        # PDF Export
+        generated_time = datetime.now().strftime("%d-%m-%Y %H:%M:%S")
+        kpi_lines = [f"Total Employees: {total_employees:,}"]
+        if avg_salary is not None:
+            kpi_lines.append(f"Average Salary: Rs. {avg_salary:,.0f}")
+        if attrition_rate is not None:
+            kpi_lines.append(f"Attrition Rate: {attrition_rate:.1f}%")
+        if avg_tenure is not None:
+            kpi_lines.append(f"Average Tenure: {avg_tenure:.1f} yrs")
+
+        report = f"""
+        Generated on: {generated_time}
+
+        KEY PERFORMANCE INDICATORS
+
+        {chr(10).join(kpi_lines)}
+
+        ----------------------------------------------------------------------------------------------------
+
+        Business Insights:
+
+        {chr(10).join(hr_insights) if hr_insights else "• Upload additional HR columns (Department, Salary, Attrition) for deeper insights."}
+
+        ----------------------------------------------------------------------------------------------------
+
+        Generated using AI-Powered Analytics Platform
+        """
+
+        st.subheader("Export Report")
+        pdf_file = create_pdf_report(report)
+        st.download_button(
+            label="📄 Download HR PDF Report",
+            data=pdf_file,
+            file_name="AI_HR_Analytics_Report.pdf",
             mime="application/pdf",
         )
