@@ -142,9 +142,26 @@ if uploaded_file is not None:
 
     elif dataset_type == "Finance":
         required_columns = ["Expense", "Profit"]
+        optional_columns = [
+            "Date",
+            "Revenue",
+            "Category",
+            "Department",
+            "Budget",
+            "Description",
+        ]
 
     elif dataset_type == "Inventory":
         required_columns = ["Stock", "Quantity"]
+        optional_columns = [
+            "Product",
+            "Category",
+            "Warehouse",
+            "UnitCost",
+            "ReorderLevel",
+            "Supplier",
+            "Date",
+        ]
 
     else:
         required_columns = [
@@ -202,6 +219,31 @@ if uploaded_file is not None:
             "YearsAtCompany": "YearsAtCompany",
             "OverTime": "OverTime",
             "JoiningDate": "JoiningDate",
+        }
+
+    elif dataset_type == "Finance":
+        column_mapping = {
+            "Expense": "Expense",
+            "Profit": "Profit",
+            "Date": "Date",
+            "Revenue": "Revenue",
+            "Category": "Category",
+            "Department": "Department",
+            "Budget": "Budget",
+            "Description": "Description",
+        }
+
+    elif dataset_type == "Inventory":
+        column_mapping = {
+            "Stock": "Stock",
+            "Quantity": "Quantity",
+            "Product": "Product",
+            "Category": "Category",
+            "Warehouse": "Warehouse",
+            "UnitCost": "UnitCost",
+            "ReorderLevel": "ReorderLevel",
+            "Supplier": "Supplier",
+            "Date": "Date",
         }
 
     else:
@@ -284,6 +326,76 @@ if uploaded_file is not None:
                     "joining month",
                     "startdate",
                     "start date",
+                ],
+                # FINANCE
+                "Expense": [
+                    "expense",
+                    "expenses",
+                    "cost",
+                    "total expense",
+                    "total expenses",
+                    "spend",
+                ],
+                "Profit": [
+                    "profit",
+                    "net profit",
+                    "net income",
+                    "earnings",
+                    "gross profit",
+                ],
+                "Budget": [
+                    "budget",
+                    "planned budget",
+                    "allocated budget",
+                ],
+                "Description": [
+                    "description",
+                    "notes",
+                    "item",
+                    "particulars",
+                ],
+                # INVENTORY
+                "Stock": [
+                    "stock",
+                    "stock level",
+                    "current stock",
+                    "available stock",
+                    "on hand",
+                    "inventory",
+                ],
+                "Quantity": [
+                    "quantity",
+                    "qty",
+                    "units",
+                    "count",
+                    "order quantity",
+                ],
+                "Warehouse": [
+                    "warehouse",
+                    "location",
+                    "store",
+                    "branch",
+                    "site",
+                ],
+                "UnitCost": [
+                    "unitcost",
+                    "unit cost",
+                    "unit price",
+                    "cost per unit",
+                    "price",
+                    "rate",
+                ],
+                "ReorderLevel": [
+                    "reorderlevel",
+                    "reorder level",
+                    "min stock",
+                    "minimum stock",
+                    "reorder point",
+                ],
+                "Supplier": [
+                    "supplier",
+                    "vendor",
+                    "manufacturer",
                 ],
             }
 
@@ -949,5 +1061,435 @@ if uploaded_file is not None:
             label="📄 Download HR PDF Report",
             data=pdf_file,
             file_name="AI_HR_Analytics_Report.pdf",
+            mime="application/pdf",
+        )
+
+    elif dataset_type == "Finance" and can_show_dashboard:
+
+        # Clean numeric and date columns if present
+        for num_col in ["Expense", "Profit", "Revenue", "Budget"]:
+            if num_col in df.columns:
+                df[num_col] = (
+                    df[num_col].astype(str).str.replace(r"[^\d.-]", "", regex=True)
+                )
+                df[num_col] = pd.to_numeric(df[num_col], errors="coerce").fillna(0)
+
+        if "Date" in df.columns:
+            df["Date"] = pd.to_datetime(df["Date"], errors="coerce")
+
+        # Sidebar filters
+        for filter_col in ["Category", "Department"]:
+            if filter_col in df.columns:
+                options = ["All"] + sorted(
+                    df[filter_col].dropna().astype(str).unique().tolist()
+                )
+                selected = st.sidebar.selectbox(f"Filter by {filter_col}", options)
+                if selected != "All":
+                    df = df[df[filter_col].astype(str) == selected]
+
+        if "Date" in df.columns and df["Date"].notna().any():
+            min_date = df["Date"].min()
+            max_date = df["Date"].max()
+            date_range = st.sidebar.date_input(
+                "Select Date Range",
+                value=(min_date, max_date),
+                min_value=min_date,
+                max_value=max_date,
+            )
+            if len(date_range) == 2:
+                start_date, end_date = date_range
+                df = df[
+                    (df["Date"] >= pd.Timestamp(start_date))
+                    & (df["Date"] <= pd.Timestamp(end_date))
+                ]
+
+        # Preview & data quality
+        with st.expander("Dataset Preview"):
+            st.dataframe(df.head())
+
+        with st.expander("Dataset Information"):
+            col1, col2 = st.columns(2)
+            col1.metric("Total Rows", df.shape[0])
+            col2.metric("Total Columns", df.shape[1])
+
+        st.subheader("Data Quality Check")
+        col3, col4 = st.columns(2)
+        col3.metric("Missing Values", int(df.isnull().sum().sum()))
+        col4.metric("Duplicate Rows", int(df.duplicated().sum()))
+
+        # KPIs
+        st.subheader("Key Performance Indicators")
+        total_expense = df["Expense"].sum()
+        total_profit = df["Profit"].sum()
+        metrics = [
+            ("Total Expense", f"₹{total_expense:,.0f}"),
+            ("Total Profit", f"₹{total_profit:,.0f}"),
+        ]
+
+        total_revenue = None
+        profit_margin = None
+        if "Revenue" in df.columns and df["Revenue"].sum() != 0:
+            total_revenue = df["Revenue"].sum()
+            profit_margin = (total_profit / total_revenue) * 100
+            metrics.append(("Total Revenue", f"₹{total_revenue:,.0f}"))
+            metrics.append(("Profit Margin", f"{profit_margin:.1f}%"))
+        elif (total_expense + total_profit) != 0:
+            profit_margin = (total_profit / (total_expense + total_profit)) * 100
+            metrics.append(("Est. Profit Margin", f"{profit_margin:.1f}%"))
+
+        cols = st.columns(len(metrics))
+        for col, (title, value) in zip(cols, metrics):
+            col.metric(title, value)
+
+        # Charts
+        if "Category" in df.columns:
+            st.subheader("Expense vs Profit by Category")
+            cat_summary = (
+                df.groupby("Category")[["Expense", "Profit"]].sum().reset_index()
+            )
+            fig = px.bar(
+                cat_summary,
+                x="Category",
+                y=["Expense", "Profit"],
+                barmode="group",
+                title="Expense vs Profit by Category",
+            )
+            st.plotly_chart(fig)
+
+        if "Department" in df.columns:
+            st.subheader("Expense by Department")
+            dept_expense = (
+                df.groupby("Department")["Expense"]
+                .sum()
+                .reset_index()
+                .sort_values("Expense", ascending=False)
+            )
+            fig = px.bar(
+                dept_expense,
+                x="Department",
+                y="Expense",
+                title="Total Expense by Department",
+                text="Expense",
+            )
+            fig.update_traces(texttemplate="₹%{text:,.0f}", textposition="outside")
+            fig.update_layout(showlegend=False)
+            st.plotly_chart(fig)
+
+        if "Date" in df.columns and df["Date"].notna().any():
+            st.subheader("Monthly Expense & Profit Trend")
+            monthly_fin = (
+                df.dropna(subset=["Date"])
+                .assign(Month=lambda x: x["Date"].dt.strftime("%Y-%m"))
+                .groupby("Month")[["Expense", "Profit"]]
+                .sum()
+                .reset_index()
+            )
+            fig = px.line(
+                monthly_fin,
+                x="Month",
+                y=["Expense", "Profit"],
+                title="Monthly Expense vs Profit Trend",
+                markers=True,
+            )
+            fig.update_traces(marker=dict(size=8))
+            st.plotly_chart(fig)
+
+        if "Budget" in df.columns and df["Budget"].sum() > 0:
+            st.subheader("Budget vs Actual Expense")
+            total_budget = df["Budget"].sum()
+            variance = total_budget - total_expense
+            b_col1, b_col2 = st.columns(2)
+            b_col1.metric("Total Budget", f"₹{total_budget:,.0f}")
+            b_col2.metric("Budget Variance", f"₹{variance:,.0f}")
+
+        # AI Business Insights
+        st.subheader("AI Business Insights")
+        fin_insights = []
+
+        if total_profit > 0:
+            msg = f"Overall net profit is positive at ₹{total_profit:,.0f}."
+            st.success(msg)
+            fin_insights.append(f"• {msg}")
+        else:
+            msg = f"Overall net profit is negative (₹{total_profit:,.0f}). Review high-cost categories."
+            st.error(msg)
+            fin_insights.append(f"• {msg}")
+
+        if "Category" in df.columns and not cat_summary.empty:
+            top_exp_cat = cat_summary.sort_values("Expense", ascending=False).iloc[0]
+            msg = f"{top_exp_cat['Category']} is the largest expense category (₹{top_exp_cat['Expense']:,.0f})."
+            st.info(msg)
+            fin_insights.append(f"• {msg}")
+
+        if "Department" in df.columns and not dept_expense.empty:
+            top_exp_dept = dept_expense.iloc[0]
+            msg = f"{top_exp_dept['Department']} has the highest spend (₹{top_exp_dept['Expense']:,.0f})."
+            st.info(msg)
+            fin_insights.append(f"• {msg}")
+
+        if "Budget" in df.columns and df["Budget"].sum() > 0:
+            if total_expense > df["Budget"].sum():
+                msg = f"Expenses exceeded budget by ₹{total_expense - df['Budget'].sum():,.0f}."
+                st.warning(msg)
+                fin_insights.append(f"• {msg}")
+            else:
+                msg = f"Spending is under budget by ₹{df['Budget'].sum() - total_expense:,.0f}."
+                st.success(msg)
+                fin_insights.append(f"• {msg}")
+
+        # PDF Export
+        generated_time = datetime.now().strftime("%d-%m-%Y %H:%M:%S")
+        kpi_lines = [
+            f"Total Expense: Rs. {total_expense:,.0f}",
+            f"Total Profit: Rs. {total_profit:,.0f}",
+        ]
+        if total_revenue is not None:
+            kpi_lines.append(f"Total Revenue: Rs. {total_revenue:,.0f}")
+        if profit_margin is not None:
+            kpi_lines.append(f"Profit Margin: {profit_margin:.1f}%")
+
+        report = f"""
+        Generated on: {generated_time}
+
+        KEY PERFORMANCE INDICATORS
+
+        {chr(10).join(kpi_lines)}
+
+        ----------------------------------------------------------------------------------------------------
+
+        Business Insights:
+
+        {chr(10).join(fin_insights)}
+
+        ----------------------------------------------------------------------------------------------------
+
+        Generated using AI-Powered Analytics Platform
+        """
+
+        st.subheader("Export Report")
+        pdf_file = create_pdf_report(report)
+        st.download_button(
+            label="📄 Download Finance PDF Report",
+            data=pdf_file,
+            file_name="AI_Finance_Analytics_Report.pdf",
+            mime="application/pdf",
+        )
+
+    elif dataset_type == "Inventory" and can_show_dashboard:
+
+        # Clean numeric and date columns if present
+        for num_col in ["Stock", "Quantity", "UnitCost", "ReorderLevel"]:
+            if num_col in df.columns:
+                df[num_col] = (
+                    df[num_col].astype(str).str.replace(r"[^\d.-]", "", regex=True)
+                )
+                df[num_col] = pd.to_numeric(df[num_col], errors="coerce").fillna(0)
+
+        if "Date" in df.columns:
+            df["Date"] = pd.to_datetime(df["Date"], errors="coerce")
+
+        # Sidebar filters
+        for filter_col in ["Category", "Warehouse", "Supplier"]:
+            if filter_col in df.columns:
+                options = ["All"] + sorted(
+                    df[filter_col].dropna().astype(str).unique().tolist()
+                )
+                selected = st.sidebar.selectbox(f"Filter by {filter_col}", options)
+                if selected != "All":
+                    df = df[df[filter_col].astype(str) == selected]
+
+        # Preview & data quality
+        with st.expander("Dataset Preview"):
+            st.dataframe(df.head())
+
+        with st.expander("Dataset Information"):
+            col1, col2 = st.columns(2)
+            col1.metric("Total Rows", df.shape[0])
+            col2.metric("Total Columns", df.shape[1])
+
+        st.subheader("Data Quality Check")
+        col3, col4 = st.columns(2)
+        col3.metric("Missing Values", int(df.isnull().sum().sum()))
+        col4.metric("Duplicate Rows", int(df.duplicated().sum()))
+
+        # Flag low-stock items if ReorderLevel exists
+        has_reorder = "ReorderLevel" in df.columns
+        if has_reorder:
+            low_stock_df = df[df["Stock"] <= df["ReorderLevel"]]
+            low_stock_count = len(low_stock_df)
+        else:
+            low_stock_df = df[df["Stock"] <= 10]
+            low_stock_count = len(low_stock_df)
+
+        # KPIs
+        st.subheader("Key Performance Indicators")
+        total_stock = df["Stock"].sum()
+        total_quantity = df["Quantity"].sum()
+        metrics = [
+            ("Total Stock Units", f"{total_stock:,.0f}"),
+            ("Total Quantity", f"{total_quantity:,.0f}"),
+            ("Low Stock Items", f"{low_stock_count:,}"),
+        ]
+
+        total_value = None
+        if "UnitCost" in df.columns and df["UnitCost"].sum() > 0:
+            total_value = (df["Stock"] * df["UnitCost"]).sum()
+            metrics.append(("Inventory Value", f"₹{total_value:,.0f}"))
+
+        cols = st.columns(len(metrics))
+        for col, (title, value) in zip(cols, metrics):
+            col.metric(title, value)
+
+        # Charts
+        if "Product" in df.columns:
+            st.subheader("Stock by Product (Top 10)")
+            prod_stock = (
+                df.groupby("Product")["Stock"]
+                .sum()
+                .reset_index()
+                .sort_values("Stock", ascending=False)
+                .head(10)
+            )
+            fig = px.bar(
+                prod_stock,
+                x="Product",
+                y="Stock",
+                title="Top 10 Products by Stock",
+                text="Stock",
+            )
+            fig.update_traces(texttemplate="%{text:,.0f}", textposition="outside")
+            fig.update_layout(showlegend=False)
+            st.plotly_chart(fig)
+
+        if "Category" in df.columns:
+            st.subheader("Stock vs Quantity by Category")
+            cat_inv = df.groupby("Category")[["Stock", "Quantity"]].sum().reset_index()
+            fig = px.bar(
+                cat_inv,
+                x="Category",
+                y=["Stock", "Quantity"],
+                barmode="group",
+                title="Stock vs Quantity by Category",
+            )
+            st.plotly_chart(fig)
+
+        if "Warehouse" in df.columns:
+            st.subheader("Stock Distribution by Warehouse")
+            wh_stock = (
+                df.groupby("Warehouse")["Stock"]
+                .sum()
+                .reset_index()
+                .sort_values("Stock", ascending=False)
+            )
+            fig = px.bar(
+                wh_stock,
+                x="Warehouse",
+                y="Stock",
+                title="Total Stock by Warehouse",
+                text="Stock",
+            )
+            fig.update_traces(texttemplate="%{text:,.0f}", textposition="outside")
+            fig.update_layout(showlegend=False)
+            st.plotly_chart(fig)
+
+        if "Supplier" in df.columns:
+            st.subheader("Quantity Supplied by Vendor")
+            sup_qty = (
+                df.groupby("Supplier")["Quantity"]
+                .sum()
+                .reset_index()
+                .sort_values("Quantity", ascending=False)
+            )
+            fig = px.bar(
+                sup_qty,
+                x="Supplier",
+                y="Quantity",
+                title="Total Quantity by Supplier",
+                text="Quantity",
+            )
+            fig.update_traces(texttemplate="%{text:,.0f}", textposition="outside")
+            fig.update_layout(showlegend=False)
+            st.plotly_chart(fig)
+
+        if low_stock_count > 0:
+            st.subheader("Low Stock Alert Table")
+            alert_cols = [
+                c
+                for c in [
+                    "Product",
+                    "Category",
+                    "Warehouse",
+                    "Stock",
+                    "ReorderLevel",
+                    "Supplier",
+                ]
+                if c in low_stock_df.columns
+            ]
+            st.dataframe(low_stock_df[alert_cols] if alert_cols else low_stock_df)
+
+        # AI Business Insights
+        st.subheader("AI Business Insights")
+        inv_insights = []
+
+        if low_stock_count > 0:
+            msg = f"{low_stock_count} item(s) are at or below reorder threshold and need restocking."
+            st.warning(msg)
+            inv_insights.append(f"• {msg}")
+        else:
+            msg = "All items are currently above minimum stock thresholds."
+            st.success(msg)
+            inv_insights.append(f"• {msg}")
+
+        if "Category" in df.columns and not cat_inv.empty:
+            top_cat = cat_inv.sort_values("Stock", ascending=False).iloc[0]
+            msg = f"{top_cat['Category']} holds the largest stock volume ({top_cat['Stock']:,.0f} units)."
+            st.info(msg)
+            inv_insights.append(f"• {msg}")
+
+        if "Warehouse" in df.columns and not wh_stock.empty:
+            top_wh = wh_stock.iloc[0]
+            msg = f"{top_wh['Warehouse']} stores the highest stock ({top_wh['Stock']:,.0f} units)."
+            st.info(msg)
+            inv_insights.append(f"• {msg}")
+
+        if total_value is not None:
+            msg = f"Total estimated inventory value on hand is ₹{total_value:,.0f}."
+            st.info(msg)
+            inv_insights.append(f"• {msg}")
+
+        # PDF Export
+        generated_time = datetime.now().strftime("%d-%m-%Y %H:%M:%S")
+        kpi_lines = [
+            f"Total Stock Units: {total_stock:,.0f}",
+            f"Total Quantity: {total_quantity:,.0f}",
+            f"Low Stock Items: {low_stock_count:,}",
+        ]
+        if total_value is not None:
+            kpi_lines.append(f"Total Inventory Value: Rs. {total_value:,.0f}")
+
+        report = f"""
+        Generated on: {generated_time}
+
+        KEY PERFORMANCE INDICATORS
+
+        {chr(10).join(kpi_lines)}
+
+        ----------------------------------------------------------------------------------------------------
+
+        Business Insights:
+
+        {chr(10).join(inv_insights)}
+
+        ----------------------------------------------------------------------------------------------------
+
+        Generated using AI-Powered Analytics Platform
+        """
+
+        st.subheader("Export Report")
+        pdf_file = create_pdf_report(report)
+        st.download_button(
+            label="📄 Download Inventory PDF Report",
+            data=pdf_file,
+            file_name="AI_Inventory_Analytics_Report.pdf",
             mime="application/pdf",
         )
